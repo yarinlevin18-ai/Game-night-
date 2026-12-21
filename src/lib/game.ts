@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, type Couple, type Player } from "@/lib/supabase";
 import { ROOM } from "@/lib/room";
+import { hostAction } from "@/lib/hostApi";
 
 export type Phase = "open" | "guess" | "reveal" | "done";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,19 +74,13 @@ export async function submit(roundId: string, playerId: string, kind: string, va
   return supabase.from("cn_answers").upsert({ round_id: roundId, player_id: playerId, kind, value: v }, { onConflict: "round_id,player_id,kind" });
 }
 
-// --- host actions ---
+// --- host actions (run server-side, see src/lib/hostApi.ts) ---
 export async function startRound(game: string, prompt: Prompt, subjectId: string | null = null, phase: Phase = "open") {
-  const { data, error } = await supabase
-    .from("cn_rounds")
-    .insert({ room_code: ROOM, game, prompt, phase, subject_player_id: subjectId })
-    .select("id")
-    .single();
-  if (error || !data) return;
-  await supabase.from("cn_rooms").update({ current_game: game, current_round_id: data.id }).eq("code", ROOM);
+  await hostAction("startRound", { game, prompt, subjectId, phase });
 }
 
 export async function updateRound(id: string, patch: { phase?: Phase; prompt?: Prompt }) {
-  await supabase.from("cn_rounds").update(patch).eq("id", id);
+  await hostAction("updateRound", { id, patch });
 }
 
 // Advance only if still in `from` (a double tap can't skip a phase).
@@ -93,30 +88,21 @@ export async function updateRound(id: string, patch: { phase?: Phase; prompt?: P
 export async function advance(round: Round, to: Phase) {
   const patch: { phase: Phase; prompt?: Prompt } = { phase: to };
   if (to === "guess") patch.prompt = { ...round.prompt, startedAt: Date.now() };
-  await supabase.from("cn_rounds").update(patch).eq("id", round.id).eq("phase", round.phase);
+  await hostAction("updateRound", { id: round.id, patch, ifPhase: round.phase });
 }
 
 export async function endGame() {
-  await supabase.from("cn_rooms").update({ current_game: null, current_round_id: null }).eq("code", ROOM);
+  await hostAction("endGame");
 }
 
-// Claim the round first (only one tap/phone wins), then hand out points.
-export async function claimAward(roundId: string) {
-  const { data: fresh } = await supabase.from("cn_rounds").select("prompt").eq("id", roundId).single();
-  if (!fresh || fresh.prompt?.awarded) return false;
-  const next = { ...fresh.prompt, awarded: true };
-  const { data, error } = await supabase.from("cn_rounds").update({ prompt: next }).eq("id", roundId).is("prompt->>awarded", null).select("id");
-  if (error) {
-    // JSON-path filter not accepted: fall back to a plain update (the fresh read above still guards).
-    await supabase.from("cn_rounds").update({ prompt: next }).eq("id", roundId);
-    return true;
-  }
-  return !!data?.length;
-}
-
+// The server claims the round first (only one tap/phone wins), then hands out points.
 export async function giveAwards(roundId: string, awards: Award[]) {
-  if (!(await claimAward(roundId))) return;
-  for (const a of awards) if (a.delta) await supabase.rpc("cn_award", { p_couple: a.coupleId, p_delta: a.delta, p_reason: a.reason });
+  await hostAction("giveAwards", { roundId, awards });
+}
+
+// Points for a round without automatic scoring; claimed once like giveAwards.
+export async function manualAward(roundId: string, coupleId: string, delta: number) {
+  await hostAction("manualAward", { roundId, coupleId, delta });
 }
 
 // Prefer people who have the app open; fall back to everyone.

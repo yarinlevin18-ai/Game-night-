@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Game Night
 
-## Getting Started
+A party game app for a night with friends, in Hebrew. Couples join from their phones, the host runs
+the games from a host screen, and scores update live on every screen.
 
-First, run the development server:
+Live: [game-night-ten-vert.vercel.app](https://game-night-ten-vert.vercel.app)
+
+- 15 games: social (who's most likely, how well do you know each other, truth or lie, the imposter),
+  mini games (challenge cards, fastest, closest guess, taboo, charades, heads up), team games and a
+  podium finale
+- Live scoreboard, presence and rounds with Supabase Realtime
+- Pre-night bets ("הימורי הערב") resolved by the host at the end
+- PIN-protected host screen; the host can play from the same phone without seeing spoilers
+
+Built with Next.js (App Router), React, Tailwind CSS and Supabase.
+
+## Run locally
 
 ```bash
+npm install
+cp .env.example .env.local   # fill in the values below
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000 for players and http://localhost:3000/host for the host screen.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Where | What |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | browser | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | browser | Supabase publishable (anon) key |
+| `NEXT_PUBLIC_ROOM_CODE` | browser | Optional room code (default `7625`) |
+| `HOST_PIN` | server only | PIN for the host screen. Use more than 4 digits if you can |
+| `HOST_SESSION_SECRET` | server only | 32+ random characters that sign the host session cookie |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | Used only by the host API for host writes |
 
-## Learn More
+## How access works
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Players use the public key: they can read the room, submit answers and place bets.
+- The host enters the PIN at `/host`. `/api/host` checks it (rate limited) and sets a signed,
+  HttpOnly session cookie. Every host action (start rounds, move phases, give points, undo, reset,
+  resolve bets) goes through `/api/host/action`, which checks that cookie and writes with the
+  service role key on the server.
+- `supabase/migrations/0001_rls.sql` turns on row-level security so the public key can do only the
+  player actions. Compare it with your live schema before running it.

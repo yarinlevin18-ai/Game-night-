@@ -13,19 +13,23 @@ import { useGame } from "@/lib/game";
 import { clearMe, getMe, setMe, type Me } from "@/lib/session";
 import type { Player } from "@/lib/supabase";
 import { SoundToggle } from "@/components/SoundToggle";
+import { checkHostSession, hostAction, HOST_EXPIRED_EVENT } from "@/lib/hostApi";
 import { HostBets } from "@/components/HostBets";
 
-const HOST_KEY = "cn:host";
 type Ev = { id: number; couple_id: string; delta: number; reason: string | null; created_at: string };
 
 export default function Host() {
+  // The session is an HttpOnly cookie, so ask the server whether it is valid.
   const [authed, setAuthed] = useState<boolean | null>(null);
   useEffect(() => {
-    try {
-      setAuthed(localStorage.getItem(HOST_KEY) === "1");
-    } catch {
-      setAuthed(false);
-    }
+    let live = true;
+    checkHostSession().then((ok) => live && setAuthed(ok));
+    const onExpired = () => setAuthed(false);
+    window.addEventListener(HOST_EXPIRED_EVENT, onExpired);
+    return () => {
+      live = false;
+      window.removeEventListener(HOST_EXPIRED_EVENT, onExpired);
+    };
   }, []);
   if (authed === null) return null;
   return authed ? <Console /> : <PinGate onOk={() => setAuthed(true)} />;
@@ -34,20 +38,24 @@ export default function Host() {
 function PinGate({ onOk }: { onOk: () => void }) {
   const [pin, setPin] = useState("");
   const [bad, setBad] = useState(0);
+  const [locked, setLocked] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit(p: string) {
     setBusy(true);
-    const r = await fetch("/api/host", { method: "POST", body: JSON.stringify({ pin: p }) }).catch(() => null);
+    const r = await fetch("/api/host", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ pin: p }),
+    }).catch(() => null);
     setBusy(false);
     if (r?.ok) {
-      try {
-        localStorage.setItem(HOST_KEY, "1");
-      } catch {}
       buzz(20);
       onOk();
     } else {
       buzz(60);
+      setLocked(r?.status === 429);
       setBad((b) => b + 1);
       setPin("");
     }
@@ -70,7 +78,7 @@ function PinGate({ onOk }: { onOk: () => void }) {
           <span key={i} className={`size-4 rounded-full transition ${i < pin.length ? "scale-110 bg-sun" : "bg-white/15"}`} />
         ))}
       </div>
-      {bad > 0 && <p className="-mt-4 text-sm font-bold text-pop">PIN שגוי</p>}
+      {bad > 0 && <p className="-mt-4 text-sm font-bold text-pop">{locked ? "יותר מדי ניסיונות, נסו שוב בעוד כמה דקות" : "PIN שגוי"}</p>}
       <div className="grid w-64 grid-cols-3 gap-3" dir="ltr">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((k, i) =>
           k === "" ? (
@@ -121,25 +129,24 @@ function Console() {
     };
   }, [loadEvents]);
 
+  // Host writes run on the server after it checks the host session.
   async function award(coupleId: string, delta: number) {
     buzz(12);
-    await supabase.rpc("cn_award", { p_couple: coupleId, p_delta: delta, p_reason: null });
+    await hostAction("award", { coupleId, delta, reason: null }).catch(() => {});
   }
 
   async function undo() {
     const last = events[0];
     if (!last) return;
     buzz(20);
-    // Delete first so a double tap can't undo the same event twice.
-    const { data } = await supabase.from("cn_score_events").delete().eq("id", last.id).select("id");
-    if (data?.length) await supabase.rpc("cn_add_points", { p_couple: last.couple_id, p_delta: -last.delta });
+    // The server deletes the event first, so a double tap can't undo it twice.
+    await hostAction("undoEvent", { eventId: last.id }).catch(() => {});
   }
 
   async function resetAll() {
     setConfirmReset(false);
     buzz(40);
-    await supabase.from("cn_score_events").delete().eq("room_code", ROOM);
-    await supabase.from("cn_couples").update({ score: 0 }).eq("room_code", ROOM);
+    await hostAction("resetScores").catch(() => {});
   }
 
   const name = (id: string) => couples.find((c) => c.id === id);
