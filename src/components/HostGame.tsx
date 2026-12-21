@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { Couple, Player } from "@/lib/supabase";
-import { advance, claimAward, endGame, giveAwards, startRound, type Answer, type Round } from "@/lib/game";
+import { advance, endGame, giveAwards, manualAward, startRound, type Answer, type Round } from "@/lib/game";
 import { gameById, GAMES } from "@/games";
 import type { GameDef } from "@/games/types";
 import { coupleText, delay } from "@/lib/colors";
 import { buzz } from "@/lib/ux";
-import { supabase } from "@/lib/supabase";
 import { Dice, Trophy } from "./art";
 import { RulesButton } from "./Rules";
 import { Stage } from "./Stage";
@@ -220,7 +219,11 @@ function ManualAward({ round, couple }: { round: Round; couple?: Couple }) {
             onClick={async () => {
               setGiven(d);
               buzz(15);
-              if ((await claimAward(round.id)) && d) await supabase.rpc("cn_award", { p_couple: couple.id, p_delta: d, p_reason: "אתגר" });
+              try {
+                await manualAward(round.id, couple.id, d);
+              } catch {
+                setGiven(null); // let the host try again
+              }
             }}
             className={`flex-1 rounded-xl py-3 text-lg font-black transition active:scale-90 disabled:opacity-40 ${given === d ? "bg-c4 text-bg" : "bg-black/25"}`}
           >

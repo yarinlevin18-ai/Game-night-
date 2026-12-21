@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, type Couple, type Player } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
+import { hostAction } from "@/lib/hostApi";
 import { ROOM } from "@/lib/room";
-import { props } from "@/content/props";
 
 export type Bet = { id: string; player_id: string; prop: string; value: string };
 export type BetState = { locked: boolean; results: Record<string, string>; awarded: boolean };
@@ -52,38 +52,20 @@ export async function placeBet(playerId: string, prop: string, value: string) {
   await supabase.from("cn_bets").upsert({ room_code: ROOM, player_id: playerId, prop, value }, { onConflict: "room_code,player_id,prop" });
 }
 
+// --- host actions (run server-side, see src/lib/hostApi.ts) ---
 export async function setLocked(locked: boolean) {
-  await supabase.from("cn_bet_state").update({ locked }).eq("room_code", ROOM);
+  await hostAction("betsLock", { locked });
 }
 
-export async function setResult(results: Record<string, string>, prop: string, value: string | null) {
-  const next = { ...results };
-  if (value === null) delete next[prop];
-  else next[prop] = value;
-  await supabase.from("cn_bet_state").update({ results: next }).eq("room_code", ROOM);
+// Set (or clear, with null) one bet's outcome; the server updates the stored results.
+export async function setResult(prop: string, value: string | null) {
+  await hostAction("betsResult", { prop, value });
 }
 
-// Who got what right, per player and per couple.
-export function scoreBets(bets: Bet[], results: Record<string, string>, players: Player[]) {
-  const perPlayer = new Map<string, number>();
-  const perCouple = new Map<string, number>();
-  for (const b of bets) {
-    const p = props.find((x) => x.id === b.prop);
-    if (!p || results[b.prop] === undefined || results[b.prop] !== b.value) continue;
-    perPlayer.set(b.player_id, (perPlayer.get(b.player_id) ?? 0) + 1);
-    const couple = players.find((x) => x.id === b.player_id)?.couple_id;
-    if (couple) perCouple.set(couple, (perCouple.get(couple) ?? 0) + p.points);
-  }
-  return { perPlayer, perCouple };
-}
+// Shared with the server, which scores the real award.
+export { scoreBets } from "@/lib/betScore";
 
-// Claim once (only one tap/phone wins), then add the points.
-export async function awardBets(bets: Bet[], results: Record<string, string>, players: Player[], couples: Couple[]) {
-  const { data } = await supabase.from("cn_bet_state").update({ awarded: true }).eq("room_code", ROOM).eq("awarded", false).select("room_code");
-  if (!data?.length) return;
-  const { perCouple } = scoreBets(bets, results, players);
-  for (const c of couples) {
-    const d = perCouple.get(c.id);
-    if (d) await supabase.rpc("cn_award", { p_couple: c.id, p_delta: d, p_reason: "הימורי הערב" });
-  }
+// The server claims once (only one tap/phone wins), scores every bet and adds the points.
+export async function awardBets() {
+  await hostAction("betsAward");
 }

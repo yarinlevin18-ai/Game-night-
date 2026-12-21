@@ -37,11 +37,7 @@ export function HostBets({ couples, players }: { couples: Couple[]; players: Pla
   const autofill = () =>
     act(async () => {
       const found = await resolveFromNight(couples);
-      let r = state.results;
-      for (const [prop, value] of Object.entries(found)) {
-        await setResult(r, prop, value);
-        r = { ...r, [prop]: value };
-      }
+      for (const [prop, value] of Object.entries(found)) await setResult(prop, value);
       setAutoNote(found.winner ? "הזוג המנצח סומן לפי הטבלה. את השאר סמנו ידנית" : "יש תיקו בראש הטבלה, סמנו ידנית");
     });
 
@@ -110,7 +106,7 @@ export function HostBets({ couples, players }: { couples: Couple[]; players: Pla
                           <button
                             key={o.v}
                             disabled={busy || state.awarded}
-                            onClick={() => act(() => setResult(state.results, p.id, on ? null : o.v))}
+                            onClick={() => act(() => setResult(p.id, on ? null : o.v))}
                             className={`rounded-full px-2.5 py-1 text-xs font-black transition active:scale-95 disabled:opacity-60 ${
                               on ? "bg-c4 text-bg" : o.idx ? `${coupleTint[o.idx]} ${coupleText[o.idx]}` : "bg-white/10"
                             }`}
@@ -136,7 +132,7 @@ export function HostBets({ couples, players }: { couples: Couple[]; players: Pla
               </div>
               <button
                 disabled={busy || state.awarded || resolvedCount === 0}
-                onClick={() => act(() => awardBets(bets, state.results, players, couples))}
+                onClick={() => act(() => awardBets())}
                 className="rounded-xl bg-party py-3 text-lg font-black text-white shadow-lg shadow-pop/30 active:scale-95 disabled:opacity-40"
               >
                 {state.awarded ? "✓ הנקודות חולקו" : "חשוף וחלק נקודות"}
