@@ -5,8 +5,9 @@ the games from a host screen, and scores update live on every screen.
 
 Live: [game-night-ten-vert.vercel.app](https://game-night-ten-vert.vercel.app)
 
-- 15 games: social (who's most likely, how well do you know, two truths, the imposter), mini games
-  (fastest, closest guess, taboo, charades, heads up), team games and a podium finale
+- 15 games: social (who's most likely, how well do you know each other, truth or lie, the imposter),
+  mini games (challenge cards, fastest, closest guess, taboo, charades, heads up), team games and a
+  podium finale
 - Live scoreboard, presence and rounds with Supabase Realtime
 - Pre-night bets ("הימורי הערב") resolved by the host at the end
 - PIN-protected host screen; the host can play from the same phone without seeing spoilers
